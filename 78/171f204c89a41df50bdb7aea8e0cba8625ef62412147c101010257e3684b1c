@@ -1,0 +1,74 @@
+src/go.mod
+  h_4d3564dffb611d 1-5
+src/go.sum
+  h_4d3564dffb611d 1-2
+src/labgob/labgob.go
+  h_4d3564dffb611d 1-177
+src/labgob/test_test.go
+  h_4d3564dffb611d 1-166
+src/labrpc/labrpc.go
+  h_4d3564dffb611d 1-620
+src/labrpc/test_test.go
+  h_4d3564dffb611d 1-627
+src/models1/kv.go
+  h_4d3564dffb611d 1-80
+src/proxy.go
+  h_4d3564dffb611d 1-85
+src/raft.go
+  h_4d3564dffb611d 1-265
+src/raft_test.go
+  h_4d3564dffb611d 1-1353
+src/raftapi/raftapi.go
+  h_4d3564dffb611d 1-34
+src/server.go
+  h_4d3564dffb611d 1-235
+src/test.go
+  h_4d3564dffb611d 1-432
+src/tester1/annotation.go
+  h_4d3564dffb611d 1-596
+src/tester1/annotator.go
+  h_4d3564dffb611d 1-100
+src/tester1/clnts.go
+  h_4d3564dffb611d 1-180
+src/tester1/config.go
+  h_4d3564dffb611d 1-209
+src/tester1/daemonclnt.go
+  h_4d3564dffb611d 1-160
+src/tester1/daemonsrv.go
+  h_4d3564dffb611d 1-195
+src/tester1/demux/callmap.go
+  h_4d3564dffb611d 1-65
+src/tester1/demux/dmxclnt.go
+  h_4d3564dffb611d 1-115
+src/tester1/demux/dmxsrv.go
+  h_4d3564dffb611d 1-84
+src/tester1/demux/transport.go
+  h_4d3564dffb611d 1-79
+src/tester1/group.go
+  h_4d3564dffb611d 1-327
+src/tester1/persister.go
+  h_4d3564dffb611d 1-70
+src/tester1/sockrpc/rpcclnt.go
+  h_4d3564dffb611d 1-86
+src/tester1/sockrpc/rpcsrv.go
+  h_4d3564dffb611d 1-64
+src/tester1/srv.go
+  h_4d3564dffb611d 1-98
+src/tester1/testclnt.go
+  h_4d3564dffb611d 1-19
+src/tester1/testsrv.go
+  h_4d3564dffb611d 1-47
+src/util.go
+  h_4d3564dffb611d 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "78171f204c89a41df50bdb7aea8e0cba8625ef62412147c101010257e3684b1c",
+  "prompts": {},
+  "humans": {
+    "h_4d3564dffb611d": {
+      "author": "Khaled Sayed <khaledgomaa670@gmail.com>"
+    }
+  }
+}
