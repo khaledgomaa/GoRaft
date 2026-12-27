@@ -1,11 +1,11 @@
 package main
 
 import (
-	raft "GoRaft"
 	"fmt"
 	"os"
 
-	tester "GoRaft/tester1"
+	"6.5840/raft1"
+	"6.5840/tester1"
 )
 
 func main() {

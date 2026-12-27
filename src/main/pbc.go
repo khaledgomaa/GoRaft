@@ -3,7 +3,7 @@ package main
 //
 // pbservice client application
 //
-// export GOPATH=~/GoRaft
+// export GOPATH=~/6.5840
 // go build viewd.go
 // go build pbd.go
 // go build pbc.go
@@ -18,11 +18,9 @@ package main
 // and restart them to exercise fault tolerance.
 //
 
-import (
-	"GoRaft/pbservice"
-	"fmt"
-	"os"
-)
+import "6.5840/pbservice"
+import "os"
+import "fmt"
 
 func usage() {
 	fmt.Printf("Usage: pbc viewport key\n")

@@ -1,11 +1,9 @@
 package models
 
-import (
-	"fmt"
-	"sort"
+import "github.com/anishathalye/porcupine"
 
-	"github.com/anishathalye/porcupine"
-)
+import "fmt"
+import "sort"
 
 type KvInput struct {
 	Op      uint8 // 0 => get, 1 => put

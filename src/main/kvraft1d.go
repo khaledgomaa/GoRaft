@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	kvraft "GoRaft/kvraft1"
-	tester "GoRaft/tester1"
+	"6.5840/kvraft1"
+	"6.5840/tester1"
 )
 
 func main() {

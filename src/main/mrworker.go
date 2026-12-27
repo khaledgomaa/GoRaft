@@ -10,13 +10,11 @@ package main
 // Please do not change this file.
 //
 
-import (
-	"GoRaft/mr"
-	"fmt"
-	"log"
-	"os"
-	"plugin"
-)
+import "6.5840/mr"
+import "plugin"
+import "os"
+import "fmt"
+import "log"
 
 func main() {
 	if len(os.Args) != 3 {

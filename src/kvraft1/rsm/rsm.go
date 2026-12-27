@@ -3,11 +3,11 @@ package rsm
 import (
 	"sync"
 
-	"GoRaft/kvsrv1/rpc"
-	"GoRaft/labrpc"
-	"GoRaft/raft1"
-	"GoRaft/raftapi"
-	"GoRaft/tester1"
+	"6.5840/kvsrv1/rpc"
+	"6.5840/labrpc"
+	"6.5840/raft1"
+	"6.5840/raftapi"
+	"6.5840/tester1"
 
 )
 

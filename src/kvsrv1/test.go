@@ -4,8 +4,8 @@ import (
 	// "log"
 	"testing"
 
-	"GoRaft/kvtest1"
-	"GoRaft/tester1"
+	"6.5840/kvtest1"
+	"6.5840/tester1"
 )
 
 type TestKV struct {

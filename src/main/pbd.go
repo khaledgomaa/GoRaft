@@ -4,12 +4,10 @@ package main
 // see directions in pbc.go
 //
 
-import (
-	"GoRaft/pbservice"
-	"fmt"
-	"os"
-	"time"
-)
+import "time"
+import "6.5840/pbservice"
+import "os"
+import "fmt"
 
 func main() {
 	if len(os.Args) != 3 {

@@ -1,7 +1,7 @@
 package lock
 
 import (
-	"GoRaft/kvtest1"
+	"6.5840/kvtest1"
 )
 
 type Lock struct {

@@ -7,7 +7,7 @@ import (
 	"log"
 	"sync"
 
-	"GoRaft/labrpc"
+	"6.5840/labrpc"
 )
 
 type Ttag uint32

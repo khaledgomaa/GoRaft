@@ -5,8 +5,8 @@ import (
 	"net"
 	"time"
 
-	"GoRaft/labrpc"
-	"GoRaft/tester1/demux"
+	"6.5840/labrpc"
+	"6.5840/tester1/demux"
 )
 
 type RPCArgs struct {

@@ -6,10 +6,10 @@ package shardctrler
 
 import (
 
-	"GoRaft/kvsrv1"
-	"GoRaft/kvtest1"
-	"GoRaft/shardkv1/shardcfg"
-	"GoRaft/tester1"
+	"6.5840/kvsrv1"
+	"6.5840/kvtest1"
+	"6.5840/shardkv1/shardcfg"
+	"6.5840/tester1"
 )
 
 

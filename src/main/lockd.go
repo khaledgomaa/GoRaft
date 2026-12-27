@@ -1,6 +1,6 @@
 package main
 
-// export GOPATH=~/GoRaft
+// export GOPATH=~/6.5840
 // go build lockd.go
 // go build lockc.go
 // ./lockd -p a b &
@@ -11,12 +11,10 @@ package main
 // on Athena, use /tmp/myname-a and /tmp/myname-b
 // instead of a and b.
 
-import (
-	"GoRaft/lockservice"
-	"fmt"
-	"os"
-	"time"
-)
+import "time"
+import "6.5840/lockservice"
+import "os"
+import "fmt"
 
 func main() {
 	if len(os.Args) == 4 && os.Args[1] == "-p" {

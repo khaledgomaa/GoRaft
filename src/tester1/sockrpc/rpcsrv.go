@@ -4,12 +4,12 @@ import (
 	"log"
 	"net"
 
-	"GoRaft/labrpc"
-	"GoRaft/tester1/demux"
+	"6.5840/labrpc"
+	"6.5840/tester1/demux"
 )
 
 func SockName(endName string) string {
-	return "/tmp/GoRaft-" + endName
+	return "/tmp/6.5840-" + endName
 }
 
 type RPCSrv struct {

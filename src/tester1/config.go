@@ -4,12 +4,10 @@ import (
 	crand "crypto/rand"
 	"encoding/base64"
 	"fmt"
-
 	//"log"
 	"math/big"
 	"math/rand"
 	"runtime"
-
 	// "runtime/debug"
 	"strings"
 	"sync"
@@ -17,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"GoRaft/labrpc"
+	"6.5840/labrpc"
 )
 
 const GRP0 = 0

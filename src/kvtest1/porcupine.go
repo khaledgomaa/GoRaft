@@ -9,9 +9,9 @@ import (
 
 	"github.com/anishathalye/porcupine"
 
-	"GoRaft/kvsrv1/rpc"
-	"GoRaft/models1"
-	"GoRaft/tester1"
+	"6.5840/kvsrv1/rpc"
+	"6.5840/models1"
+	"6.5840/tester1"
 )
 
 const linearizabilityCheckTimeout = 1 * time.Second

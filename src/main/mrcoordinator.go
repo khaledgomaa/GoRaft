@@ -9,12 +9,10 @@ package main
 // Please do not change this file.
 //
 
-import (
-	"GoRaft/mr"
-	"fmt"
-	"os"
-	"time"
-)
+import "6.5840/mr"
+import "time"
+import "os"
+import "fmt"
 
 func main() {
 	if len(os.Args) < 3 {

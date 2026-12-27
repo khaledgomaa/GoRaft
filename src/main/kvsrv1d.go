@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	kvsrv "GoRaft/kvsrv1"
-	tester "GoRaft/tester1"
+	"6.5840/kvsrv1"
+	"6.5840/tester1"
 )
 
 func main() {

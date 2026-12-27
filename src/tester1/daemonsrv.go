@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"GoRaft/labrpc"
-	"GoRaft/tester1/sockrpc"
+	"6.5840/labrpc"
+	"6.5840/tester1/sockrpc"
 )
 
 //

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"sync"
 
-	"GoRaft/labrpc"
+	"6.5840/labrpc"
 )
 
 type Tgid int

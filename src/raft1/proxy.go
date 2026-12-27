@@ -3,8 +3,8 @@ package raft
 import (
 	"log"
 
-	"GoRaft/raftapi"
-	tester "GoRaft/tester1"
+	"6.5840/raftapi"
+	"6.5840/tester1"
 )
 
 // For Raft RPCs from tester to Raft server

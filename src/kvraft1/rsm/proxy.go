@@ -3,9 +3,9 @@ package rsm
 import (
 	"log"
 
-	"GoRaft/kvsrv1/rpc"
-	"GoRaft/labgob"
-	"GoRaft/tester1"
+	"6.5840/kvsrv1/rpc"
+	"6.5840/labgob"
+	"6.5840/tester1"
 )
 
 // For RPCs from tester to RSM server

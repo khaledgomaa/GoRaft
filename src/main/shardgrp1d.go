@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"GoRaft/shardkv1/shardgrp"
-	tester "GoRaft/tester1"
+	"6.5840/shardkv1/shardgrp"
+	"6.5840/tester1"
 )
 
 func main() {

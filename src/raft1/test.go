@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"GoRaft/raftapi"
-	tester "GoRaft/tester1"
+	"6.5840/raftapi"
+	"6.5840/tester1"
 )
 
 type Test struct {

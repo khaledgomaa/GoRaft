@@ -4,9 +4,9 @@ import (
 	"log"
 	"sync"
 
-	"GoRaft/kvsrv1/rpc"
-	"GoRaft/labrpc"
-	"GoRaft/tester1"
+	"6.5840/kvsrv1/rpc"
+	"6.5840/labrpc"
+	"6.5840/tester1"
 )
 
 const Debug = false

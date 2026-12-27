@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"GoRaft/tester1"
+	"6.5840/tester1"
 )
 
 type Tshid int

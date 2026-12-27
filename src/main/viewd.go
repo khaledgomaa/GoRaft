@@ -4,12 +4,10 @@ package main
 // see directions in pbc.go
 //
 
-import (
-	"GoRaft/viewservice"
-	"fmt"
-	"os"
-	"time"
-)
+import "time"
+import "6.5840/viewservice"
+import "os"
+import "fmt"
 
 func main() {
 	if len(os.Args) != 2 {
