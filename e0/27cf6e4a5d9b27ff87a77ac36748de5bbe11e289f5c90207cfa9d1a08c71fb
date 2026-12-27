@@ -1,0 +1,14 @@
+readme.md
+  h_4d3564dffb611d 80-491
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e027cf6e4a5d9b27ff87a77ac36748de5bbe11e289f5c90207cfa9d1a08c71fb",
+  "prompts": {},
+  "humans": {
+    "h_4d3564dffb611d": {
+      "author": "Khaled Sayed <khaledgomaa670@gmail.com>"
+    }
+  }
+}
