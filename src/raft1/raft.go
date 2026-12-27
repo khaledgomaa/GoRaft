@@ -192,6 +192,7 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 
 	if args.Term < rf.currentTerm {
 		rf.logf("RequestVote", "branch: REJECT stale candidate term %d < currentTerm %d", args.Term, rf.currentTerm)
+		rf.trace("deny_vote", args.CandidateId, "stale term")
 		reply.Term = rf.currentTerm
 		reply.VoteGranted = false
 		return
@@ -221,8 +222,10 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		rf.votedFor = args.CandidateId
 		rf.lastHeartbeat = time.Now()
 		reply.VoteGranted = true
+		rf.trace("grant_vote", args.CandidateId, "")
 	} else {
 		rf.logf("RequestVote", "branch: already voted for S%d in this term -> DENYING S%d", rf.votedFor, args.CandidateId)
+		rf.trace("deny_vote", args.CandidateId, "")
 	}
 	rf.logf("RequestVote", "reply to S%d: replyTerm=%d voteGranted=%v", args.CandidateId, reply.Term, reply.VoteGranted)
 }
@@ -295,6 +298,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 
 	rf.logf("AppendEntries", "branch: ACCEPT -> recognizing S%d as leader, becoming Follower, resetting heartbeat timer", args.LeaderId)
 	rf.state = Follower
+	rf.trace("recv_ae", args.LeaderId, "ok")
 	rf.lastHeartbeat = time.Now()
 	reply.Term = rf.currentTerm
 	reply.Success = true
@@ -378,6 +382,7 @@ func (rf *Raft) sendHeartbeats() {
 			continue
 		}
 
+		rf.trace("send_ae", i, "heartbeat")
 		go func(peer int) {
 			args := &AppendEntriesArgs{
 				Term:     term,
@@ -411,6 +416,7 @@ func (rf *Raft) sendHeartbeats() {
 func (rf *Raft) startElection() {
 	rf.currentTerm++
 	rf.state = Candidate
+	rf.trace("start_election", -1, "timeout")
 	rf.votedFor = rf.me
 	rf.lastHeartbeat = time.Now()
 	rf.electionTimeout = randomElectionTimeout()
@@ -428,6 +434,7 @@ func (rf *Raft) startElection() {
 			continue
 		}
 
+		rf.trace("send_rv", i, "")
 		go func(peer int) {
 			args := &RequestVoteArgs{
 				Term:        term,
@@ -451,6 +458,7 @@ func (rf *Raft) startElection() {
 				rf.currentTerm = reply.Term
 				rf.state = Follower
 				rf.votedFor = -1
+				rf.trace("step_down", peer, "higher term in RV reply")
 				return
 			}
 
@@ -466,6 +474,7 @@ func (rf *Raft) startElection() {
 				if votes == majority {
 					rf.logf("startElection", "branch: MAJORITY reached (%d votes) -> becoming Leader", votes)
 					rf.state = Leader
+					rf.trace("become_leader", -1, "majority")
 					// Send an immediate heartbeat to assert authority
 					rf.sendHeartbeats()
 				}

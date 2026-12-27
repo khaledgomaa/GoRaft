@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Raft Trace Animator</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+  .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  button { background: #334155; color: #f8fafc; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #475569; }
+  input[type="range"] { flex: 1; min-width: 200px; }
+  #dropzone { border: 2px dashed #475569; padding: 10px 16px; border-radius: 8px; font-size: 13px; color: #94a3b8; }
+  .layout { display: grid; grid-template-columns: 1fr 340px; gap: 20px; }
+  svg { background: #1e293b; border-radius: 12px; width: 100%; height: 460px; }
+  .log { background: #1e293b; border-radius: 12px; padding: 12px; height: 436px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+  .log div { padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+  .log div.active { background: #3b82f6; color: #fff; }
+  .legend { display: flex; gap: 14px; font-size: 13px; margin-bottom: 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+</style>
+</head>
+<body>
+  <div class="controls">
+    <div id="dropzone">Drop <b>raft_events.jsonl</b> or <input type="file" id="fileInput" /></div>
+    <button id="prevBtn">◀ Step</button>
+    <button id="playBtn">▶ Play</button>
+    <button id="nextBtn">Step ▶</button>
+    <input type="range" id="scrubber" min="0" max="0" value="0" />
+    <span id="counter">0 / 0</span>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:#64748b"></span>Follower</span>
+    <span><span class="dot" style="background:#f59e0b"></span>Candidate</span>
+    <span><span class="dot" style="background:#22c55e"></span>Leader</span>
+    <span><span class="dot" style="background:#38bdf8"></span>RequestVote</span>
+    <span><span class="dot" style="background:#a78bfa"></span>AppendEntries</span>
+  </div>
+
+  <div class="layout">
+    <svg id="canvas" viewBox="0 0 600 460">
+      <defs>
+        <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L9,3 z" fill="#e2e8f0" />
+        </marker>
+      </defs>
+      <g id="edges"></g>
+      <g id="nodes"></g>
+    </svg>
+    <div class="log" id="log"></div>
+  </div>
+
+<script>
+const STATE_COLORS = ["#64748b", "#f59e0b", "#22c55e"];
+const STATE_NAMES  = ["F", "C", "L"];
+let events = [], serverIds = [], nodeState = {}, idx = 0, timer = null;
+
+function loadText(text) {
+  events = text.trim().split("\n").filter(Boolean).map(l => JSON.parse(l)).sort((a, b) => a.t - b.t);
+  serverIds = [...new Set(events.flatMap(e => e.target >= 0 ? [e.s, e.target] : [e.s]))].sort((a, b) => a - b);
+  idx = 0;
+  document.getElementById("scrubber").max = Math.max(0, events.length - 1);
+  renderLog();
+  jumpTo(0);
+}
+
+function getPos(s) {
+  const i = serverIds.indexOf(s);
+  const angle = (2 * Math.PI * i) / Math.max(serverIds.length, 1) - Math.PI / 2;
+  return { x: 300 + 150 * Math.cos(angle), y: 230 + 150 * Math.sin(angle) };
+}
+
+function jumpTo(targetIdx) {
+  idx = Math.max(0, Math.min(events.length - 1, targetIdx));
+  nodeState = {};
+  for (const s of serverIds) nodeState[s] = { term: 0, state: 0 };
+  for (let i = 0; i <= idx; i++) {
+    const e = events[i];
+    nodeState[e.s] = { term: e.term, state: e.state };
+  }
+  draw(events[idx]);
+  document.getElementById("scrubber").value = idx;
+  document.getElementById("counter").textContent = `${events.length ? idx + 1 : 0} / ${events.length}`;
+  document.querySelectorAll("#log div").forEach((el, i) => {
+    el.classList.toggle("active", i === idx);
+    if (i === idx) el.scrollIntoView({ block: "nearest" });
+  });
+}
+
+function draw(cur) {
+  const edgesG = document.getElementById("edges");
+  const nodesG = document.getElementById("nodes");
+  edgesG.innerHTML = "";
+  nodesG.innerHTML = "";
+
+  if (cur && cur.target >= 0) {
+    const a = getPos(cur.s), b = getPos(cur.target);
+    const color = cur.ev.includes("rv") || cur.ev.includes("vote") ? "#38bdf8" : "#a78bfa";
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", a.x); line.setAttribute("y1", a.y);
+    line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+    line.setAttribute("stroke", color); line.setAttribute("stroke-width", "3");
+    line.setAttribute("marker-end", "url(#arrow)");
+    edgesG.appendChild(line);
+
+    const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lbl.setAttribute("x", (a.x + b.x) / 2); lbl.setAttribute("y", (a.y + b.y) / 2 - 8);
+    lbl.setAttribute("fill", "#f8fafc"); lbl.setAttribute("font-size", "12"); lbl.setAttribute("text-anchor", "middle");
+    lbl.textContent = `${cur.ev} (T${cur.term})`;
+    edgesG.appendChild(lbl);
+  }
+
+  for (const s of serverIds) {
+    const { x, y } = getPos(s);
+    const st = nodeState[s];
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", 34);
+    c.setAttribute("fill", STATE_COLORS[st.state] || "#64748b");
+    c.setAttribute("stroke", cur && cur.s === s ? "#f8fafc" : "#0f172a");
+    c.setAttribute("stroke-width", cur && cur.s === s ? "4" : "2");
+    nodesG.appendChild(c);
+
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("x", x); t.setAttribute("y", y + 5);
+    t.setAttribute("fill", "#fff"); t.setAttribute("font-weight", "bold");
+    t.setAttribute("text-anchor", "middle");
+    t.textContent = `S${s} ${STATE_NAMES[st.state]} T${st.term}`;
+    nodesG.appendChild(t);
+  }
+}
+
+function renderLog() {
+  const logEl = document.getElementById("log");
+  logEl.innerHTML = "";
+  events.forEach((e, i) => {
+    const d = document.createElement("div");
+    d.textContent = `S${e.s} [T${e.term} ${STATE_NAMES[e.state]}] ${e.ev}${e.target >= 0 ? " -> S" + e.target : ""} ${e.detail || ""}`;
+    d.onclick = () => jumpTo(i);
+    logEl.appendChild(d);
+  });
+}
+
+document.getElementById("fileInput").onchange = e => e.target.files[0]?.text().then(loadText);
+document.getElementById("dropzone").ondragover = e => e.preventDefault();
+document.getElementById("dropzone").ondrop = e => { e.preventDefault(); e.dataTransfer.files[0]?.text().then(loadText); };
+document.getElementById("prevBtn").onclick = () => jumpTo(idx - 1);
+document.getElementById("nextBtn").onclick = () => jumpTo(idx + 1);
+document.getElementById("scrubber").oninput = e => jumpTo(+e.target.value);
+document.getElementById("playBtn").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ Play"; return; }
+  document.getElementById("playBtn").textContent = "⏸ Pause";
+  timer = setInterval(() => {
+    if (idx >= events.length - 1) { clearInterval(timer); timer = null; document.getElementById("playBtn").textContent = "▶ Play"; return; }
+    jumpTo(idx + 1);
+  }, 250);
+};
+</script>
+<script src="raft_events.js"></script>
+<script>
+  if (typeof window.RAFT_TRACE === "string" && window.RAFT_TRACE.trim().length > 0) {
+    loadText(window.RAFT_TRACE);
+  }
+</script>
+</body>
+</html>
