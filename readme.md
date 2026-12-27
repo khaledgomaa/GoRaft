@@ -489,3 +489,5 @@ cd src
 ### Verification Status
 * `go test -race -run 3A ./raft1` — **PASS** (no data races).
 * Trace animation verified: Followers start in `T0`, one times out into Candidate (`T1`), gathers majority via `RequestVote`, becomes Leader, and maintains authority via periodic `AppendEntries` heartbeats.
+
+![Raft 3A Leader Election Demo](./raft_3a.gif)
