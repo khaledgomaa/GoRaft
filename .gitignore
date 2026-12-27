@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# OS metadata
+.DS_Store
+
+# Built daemon binaries (go build -o main/raft1d main/raft1d.go); never commit them
+src/raft1d
+src/main/raft1d

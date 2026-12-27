@@ -1,4 +1,4 @@
-module 6.5840
+module GoRaft
 
 go 1.22
 

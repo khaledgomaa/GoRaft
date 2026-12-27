@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 
-	"6.5840/labrpc"
-	"6.5840/tester1/demux"
-	"6.5840/tester1/sockrpc"
+	"GoRaft/labrpc"
+	"GoRaft/tester1/demux"
+	"GoRaft/tester1/sockrpc"
 )
 
 //

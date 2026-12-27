@@ -5,10 +5,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+
 	//"log"
 	"net"
 
-	"6.5840/labrpc"
+	"GoRaft/labrpc"
 )
 
 const (

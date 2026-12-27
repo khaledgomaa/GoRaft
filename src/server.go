@@ -6,11 +6,10 @@ import (
 	"log"
 	"sync"
 
-	"6.5840/labgob"
-	"6.5840/labrpc"
-	"6.5840/raftapi"
-	"6.5840/tester1"
-
+	"GoRaft/labgob"
+	"GoRaft/labrpc"
+	"GoRaft/raftapi"
+	tester "GoRaft/tester1"
 )
 
 const (

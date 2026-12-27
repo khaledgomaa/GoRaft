@@ -3,7 +3,7 @@ package tester
 import (
 	//"log"
 
-	"6.5840/tester1/sockrpc"
+	"GoRaft/tester1/sockrpc"
 )
 
 type TesterClnt struct {
