@@ -1,0 +1,21 @@
+src/raft.go
+  s_4fbf52361d73c8::t_d9c5a5207cc114 12-14,16,20-22,33-45,65-95,100,103,115,128,130,152-154,162-164,190-191,193,205,219,223-224,226,258-309,330-332,342-360,369-444,451-452
+  s_4fbf52361d73c8::t_aac214b63d8034 445-450
+  s_4fbf52361d73c8::t_426256a38614c4 453-455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "15da2789517f63806cda5a4e56b5684293f2eb7e58045143a42126b7ef122241",
+  "prompts": {},
+  "sessions": {
+    "s_4fbf52361d73c8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4c368c7c-b972-4a98-acf5-cd539109deca",
+        "model": "unknown"
+      },
+      "human_author": "Khaled Sayed <khaledgomaa670@gmail.com>"
+    }
+  }
+}
