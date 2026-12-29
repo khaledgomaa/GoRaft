@@ -491,3 +491,296 @@ cd src
 * Trace animation verified: Followers start in `T0`, one times out into Candidate (`T1`), gathers majority via `RequestVote`, becomes Leader, and maintains authority via periodic `AppendEntries` heartbeats.
 
 ![Raft 3A Leader Election Demo](./raft_3a.gif)
+
+# Raft in Go (MIT 6.5840) — Part 3B Reference Guide: Log Replication & Consensus
+
+This section builds on **Part 3A** to implement log replication, the election log restriction, majority commitment, and safe state-machine application—including the subtle `lastNewIndex` bug we caught and fixed.
+
+---
+
+## 1. New State & Core Data Structures
+
+In **Part 3B**, every Raft server maintains a replicated log and two progress indices, while the leader tracks replication progress across peers:
+
+```go
+type LogEntry struct {
+	Command interface{}
+	Term    int
+}
+```
+
+Added to `Raft`:
+* **`log []LogEntry`**: Replicated command history. Initialized in `Make()` with a **dummy sentinel entry at index `0`** (`[]LogEntry{{Term: 0}}`) so real commands start at index `1` and `prevLogIndex` never goes negative.
+* **`commitIndex int`**: Highest log index known to be safely replicated on a majority of servers.
+* **`lastApplied int`**: Highest log index already sent over `applyCh` to the service/state machine.
+* **`nextIndex []int`** *(Leader only)*: Optimistic guess for the next log index to send to each peer. Reinitialized to `lastLogIndex + 1` whenever a peer becomes Leader.
+* **`matchIndex []int`** *(Leader only)*: Highest log index confirmed replicated on each peer. Reinitialized to `0` whenever a peer becomes Leader.
+* **`applyCh chan raftapi.ApplyMsg`**: Channel used by `applier()` to deliver committed entries upward.
+
+### Key Invariant
+Always true on every server:
+```text
+lastApplied <= commitIndex <= len(rf.log) - 1
+```
+
+---
+
+## 2. Critical Clarifying Q&A (With Examples)
+
+### Q1: Why put a dummy entry `{Term: 0}` at `rf.log[0]`?
+**Answer:** Raft's paper (Figure 2) uses **1-based log indices** (`1, 2, 3, ...`), with `0` meaning "no entries yet." Storing a dummy entry at `rf.log[0]` lets Go slice indices match Raft log indices 1-to-1, eliminating `index - 1` off-by-one bugs and out-of-bounds panics when reading `rf.log[prevLogIndex]`.
+
+**Example:** On a fresh cluster:
+```text
+index:   0
+log:   [T0: nil]
+```
+When `"x=1"` arrives in Term 1, it is appended at `rf.log[1]`, and its `prevLogIndex` is `0` — which safely exists at `rf.log[0]`.
+
+---
+
+### Q2: What is the difference between `nextIndex[i]` and `matchIndex[i]`?
+**Answer:**
+* **`nextIndex[i]`** is an **optimistic guess**: *"What index should I send next to follower `i`?"* Starts at `lastLogIndex + 1` and decrements on mismatch.
+* **`matchIndex[i]`** is **confirmed truth**: *"What highest index do I know for sure follower `i` has stored?"* Starts at `0` and only advances when follower `i` replies `Success: true`.
+
+---
+
+### Q3: What does `Start(command)` actually do?
+**Answer:** `Start(command)` is the front door for clients (or the tester) to submit a new command to Raft:
+1. If this server is **not** the leader, return `(-1, rf.currentTerm, false)` immediately.
+2. Append `LogEntry{Command: command, Term: rf.currentTerm}` to `rf.log`.
+3. Update the leader's own `matchIndex[rf.me] = index` and `nextIndex[rf.me] = index + 1`.
+4. Call `rf.sendHeartbeats()` immediately to begin replicating without waiting for the 100ms tick.
+5. Return `(index, term, true)` immediately — Raft commits asynchronously and notifies the service via `applyCh`.
+
+---
+
+### Q4: Why decrement `nextIndex[peer]--` when `AppendEntries` fails? Why not just resend the same message?
+**Answer:** If a follower replies `Success: false` (with no higher term), it means its log disagreed with `PrevLogIndex` / `PrevLogTerm`. Resending the exact same `PrevLogIndex` and `PrevLogTerm` would be rejected forever in an infinite loop. Decrementing `nextIndex[peer]` walks backward through history until the leader finds the last index where both logs match, then replicates forward from there.
+
+**Example:**
+* Leader `S0`: `[T0] [T1: A] [T1: B] [T2: C]` (`nextIndex[1] = 4`)
+* Follower `S1`: `[T0] [T1: A]`
+1. `S0` sends `PrevLogIndex = 3` → rejected → `nextIndex[1]` becomes `3`.
+2. `S0` sends `PrevLogIndex = 2` → rejected → `nextIndex[1]` becomes `2`.
+3. `S0` sends `PrevLogIndex = 1`, `Entries = [B, C]` → matches `T1` → `S1` appends `B, C` and replies `Success: true`.
+
+---
+
+### Q5: In `AppendEntries`, why must `rf.state = Follower` and `rf.lastHeartbeat = time.Now()` happen *before* the log consistency check?
+**Answer:** If a valid leader sends `AppendEntries` to a follower that is behind on logs, the follower will reject the log check—but it **must still recognize the sender as the active leader** and reset its election timer. Returning early before resetting `lastHeartbeat` causes behind followers to falsely time out and start disruptive elections.
+
+---
+
+### Q6: Bug Fix — Why use `args.PrevLogIndex + len(args.Entries)` instead of `len(rf.log) - 1` when updating `commitIndex`?
+**Answer:** This is one of the trickiest bugs in Raft 3B. A follower might have a **stale tail** of extra entries beyond what the current leader's RPC just verified.
+
+**Example:**
+* Leader `S0` sends an empty heartbeat (`Entries: []`) with `PrevLogIndex = 2`, `LeaderCommit = 4`.
+* Follower `S1` still has unverified stale entries at indices `3, 4, 5` (`len(rf.log) - 1 = 5`).
+* Using `len(rf.log) - 1` would wrongly advance `commitIndex` to `4` and apply unverified/conflicting entries!
+* Using `args.PrevLogIndex + len(args.Entries)` (`2 + 0 = 2`) guarantees the follower **only commits up to the last entry actually verified by this RPC**.
+
+```go
+// 3. Advance follower's commitIndex if leader is ahead.
+if args.LeaderCommit > rf.commitIndex {
+	// Only entries up to the last one this RPC verified (PrevLogIndex + len(Entries))
+	// may be committed; anything beyond it is unverified stale tail.
+	lastNewIndex := args.PrevLogIndex + len(args.Entries)
+	if args.LeaderCommit < lastNewIndex {
+		rf.commitIndex = args.LeaderCommit
+	} else {
+		rf.commitIndex = lastNewIndex
+	}
+}
+```
+
+---
+
+### Q7: Why must `applier()` release `rf.mu` before sending on `rf.applyCh`?
+**Answer:** Sending on a Go channel can block. If the service/tester reading `applyCh` calls back into `rf.GetState()` or `rf.Start()` on the same goroutine, holding `rf.mu` during `rf.applyCh <- msg` causes a **deadlock**. Always copy newly committed `ApplyMsg` items into a local slice under the lock, unlock, and then send them in order.
+
+---
+
+### Q8: Why does `advanceCommitIndex()` only commit entries from `rf.currentTerm`?
+**Answer:** Per Raft's Figure 8 safety rule, a leader must **not** directly commit entries from an older term just by counting replicas, because a future leader could overwrite them. It only advances `commitIndex` for an index `n` where `rf.log[n].Term == rf.currentTerm` and a majority have `matchIndex[i] >= n`. Once a current-term entry is committed, all preceding older-term entries are committed indirectly.
+
+---
+
+## 3. Core Part 3B Code Additions
+
+### `RequestVote` (Election Restriction)
+```go
+type RequestVoteArgs struct {
+	Term         int
+	CandidateId  int
+	LastLogIndex int
+	LastLogTerm  int
+}
+```
+Inside `RequestVote()`:
+```go
+myLastIndex := len(rf.log) - 1
+myLastTerm := rf.log[myLastIndex].Term
+
+upToDate := args.LastLogTerm > myLastTerm ||
+	(args.LastLogTerm == myLastTerm && args.LastLogIndex >= myLastIndex)
+
+if (rf.votedFor == -1 || rf.votedFor == args.CandidateId) && upToDate {
+	rf.votedFor = args.CandidateId
+	rf.lastHeartbeat = time.Now()
+	reply.VoteGranted = true
+	rf.trace("grant_vote", args.CandidateId, "")
+} else {
+	rf.trace("deny_vote", args.CandidateId, "")
+}
+```
+
+### `AppendEntries` (Log Replication + Fixed `commitIndex` Update)
+```go
+type AppendEntriesArgs struct {
+	Term         int
+	LeaderId     int
+	PrevLogIndex int
+	PrevLogTerm  int
+	Entries      []LogEntry
+	LeaderCommit int
+}
+
+func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply) {
+	rf.mu.Lock()
+	defer rf.mu.Unlock()
+
+	if args.Term < rf.currentTerm {
+		reply.Term = rf.currentTerm
+		reply.Success = false
+		return
+	}
+
+	if args.Term > rf.currentTerm {
+		rf.currentTerm = args.Term
+		rf.votedFor = -1
+	}
+
+	// Always recognize valid leader and reset timer BEFORE checking log consistency
+	rf.state = Follower
+	rf.trace("recv_ae", args.LeaderId, "ok")
+	rf.lastHeartbeat = time.Now()
+	reply.Term = rf.currentTerm
+
+	// 1. Consistency check
+	if args.PrevLogIndex >= len(rf.log) || rf.log[args.PrevLogIndex].Term != args.PrevLogTerm {
+		reply.Success = false
+		return
+	}
+
+	// 2. Append new entries (truncate only on conflict)
+	for i, entry := range args.Entries {
+		idx := args.PrevLogIndex + 1 + i
+		if idx < len(rf.log) {
+			if rf.log[idx].Term != entry.Term {
+				rf.log = rf.log[:idx]
+				rf.log = append(rf.log, args.Entries[i:]...)
+				break
+			}
+		} else {
+			rf.log = append(rf.log, args.Entries[i:]...)
+			break
+		}
+	}
+
+	// 3. Advance follower's commitIndex safely (never past PrevLogIndex + len(Entries))
+	if args.LeaderCommit > rf.commitIndex {
+		lastNewIndex := args.PrevLogIndex + len(args.Entries)
+		if args.LeaderCommit < lastNewIndex {
+			rf.commitIndex = args.LeaderCommit
+		} else {
+			rf.commitIndex = lastNewIndex
+		}
+	}
+
+	reply.Success = true
+}
+```
+
+### `Start()`
+```go
+func (rf *Raft) Start(command interface{}) (int, int, bool) {
+	rf.mu.Lock()
+	defer rf.mu.Unlock()
+
+	if rf.state != Leader {
+		return -1, rf.currentTerm, false
+	}
+
+	entry := LogEntry{
+		Command: command,
+		Term:    rf.currentTerm,
+	}
+	rf.log = append(rf.log, entry)
+	index := len(rf.log) - 1
+	term := rf.currentTerm
+
+	rf.matchIndex[rf.me] = index
+	rf.nextIndex[rf.me] = index + 1
+
+	rf.sendHeartbeats()
+	return index, term, true
+}
+```
+
+### `advanceCommitIndex()` & `applier()`
+```go
+func (rf *Raft) advanceCommitIndex() {
+	majority := len(rf.peers)/2 + 1
+	for n := len(rf.log) - 1; n > rf.commitIndex; n-- {
+		if rf.log[n].Term != rf.currentTerm {
+			continue
+		}
+		count := 1
+		for i := range rf.peers {
+			if i != rf.me && rf.matchIndex[i] >= n {
+				count++
+			}
+		}
+		if count >= majority {
+			rf.commitIndex = n
+			break
+		}
+	}
+}
+
+func (rf *Raft) applier() {
+	for {
+		rf.mu.Lock()
+		var msgs []raftapi.ApplyMsg
+		for rf.lastApplied < rf.commitIndex {
+			rf.lastApplied++
+			msgs = append(msgs, raftapi.ApplyMsg{
+				CommandValid: true,
+				Command:      rf.log[rf.lastApplied].Command,
+				CommandIndex: rf.lastApplied,
+			})
+		}
+		rf.mu.Unlock()
+
+		for _, msg := range msgs {
+			rf.applyCh <- msg
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+```
+
+---
+
+## 4. Build & Verify Part 3B
+```bash
+cd src
+go build -o main/raft1d main/raft1d.go
+go test -race -run 3B ./raft1
+```
+
+![Raft 3B Log Replication Demo](./raft_3b.gif)

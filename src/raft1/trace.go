@@ -19,6 +19,8 @@ type TraceEvent struct {
 	Event  string `json:"ev"`     // start_election, send_rv, grant_vote, deny_vote, become_leader, send_ae, recv_ae, step_down
 	Target int    `json:"target"` // peer id, or -1 if N/A
 	Detail string `json:"detail"` // short context
+	LogLen int    `json:"loglen"` // len(rf.log) at this moment
+	Commit int    `json:"commit"` // rf.commitIndex at this moment
 }
 
 var (
@@ -49,6 +51,8 @@ func (rf *Raft) trace(ev string, target int, detail string) {
 		Event:  ev,
 		Target: target,
 		Detail: detail,
+		LogLen: len(rf.log),
+		Commit: rf.commitIndex,
 	}
 	b, err := json.Marshal(e)
 	if err != nil {

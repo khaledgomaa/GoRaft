@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
 TEST_NAME="${1:-TestInitialElection3A}"
 TRACE_JSONL="/tmp/raft_events.jsonl"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VIEWER_HTML="$SCRIPT_DIR/viewer.html"
 TRACE_JS="$SCRIPT_DIR/raft_events.js"
 
@@ -12,7 +14,7 @@ rm -f "$TRACE_JSONL"
 go build -o main/raft1d main/raft1d.go
 
 # 2. Run the test (continue to open viewer even if test fails!)
-go test -race -run "$TEST_NAME" ./raft1 || true
+go test -race -count=1 -run "$TEST_NAME" ./raft1 || true
 
 # 3. Wrap the JSONL into a JS variable so viewer.html can auto-load it locally
 if [ -f "$TRACE_JSONL" ]; then

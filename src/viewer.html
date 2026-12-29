@@ -41,6 +41,7 @@
     <span><span class="dot" style="background:#22c55e"></span>Leader</span>
     <span><span class="dot" style="background:#38bdf8"></span>RequestVote</span>
     <span><span class="dot" style="background:#a78bfa"></span>AppendEntries</span>
+    <span><span class="dot" style="background:#34d399"></span>Commit / Apply</span>
   </div>
 
   <div class="layout">
@@ -79,10 +80,10 @@ function getPos(s) {
 function jumpTo(targetIdx) {
   idx = Math.max(0, Math.min(events.length - 1, targetIdx));
   nodeState = {};
-  for (const s of serverIds) nodeState[s] = { term: 0, state: 0 };
+  for (const s of serverIds) nodeState[s] = { term: 0, state: 0, loglen: 0, commit: 0 };
   for (let i = 0; i <= idx; i++) {
     const e = events[i];
-    nodeState[e.s] = { term: e.term, state: e.state };
+    nodeState[e.s] = { term: e.term, state: e.state, loglen: e.loglen ?? 0, commit: e.commit ?? 0 };
   }
   draw(events[idx]);
   document.getElementById("scrubber").value = idx;
@@ -98,6 +99,17 @@ function draw(cur) {
   const nodesG = document.getElementById("nodes");
   edgesG.innerHTML = "";
   nodesG.innerHTML = "";
+
+  if (cur && cur.target < 0 && (cur.ev === "commit" || cur.ev === "apply" || cur.ev === "start_cmd")) {
+    const p = getPos(cur.s);
+    const note = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    note.setAttribute("x", p.x); note.setAttribute("y", p.y - 46);
+    note.setAttribute("fill", cur.ev === "start_cmd" ? "#fbbf24" : "#34d399");
+    note.setAttribute("font-size", "13"); note.setAttribute("font-weight", "bold");
+    note.setAttribute("text-anchor", "middle");
+    note.textContent = `${cur.ev} ${cur.detail || ""}`;
+    edgesG.appendChild(note);
+  }
 
   if (cur && cur.target >= 0) {
     const a = getPos(cur.s), b = getPos(cur.target);
@@ -132,6 +144,13 @@ function draw(cur) {
     t.setAttribute("text-anchor", "middle");
     t.textContent = `S${s} ${STATE_NAMES[st.state]} T${st.term}`;
     nodesG.appendChild(t);
+
+    const t2 = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t2.setAttribute("x", x); t2.setAttribute("y", y + 19);
+    t2.setAttribute("fill", "#e2e8f0"); t2.setAttribute("font-size", "11");
+    t2.setAttribute("text-anchor", "middle");
+    t2.textContent = `log ${st.loglen} | commit ${st.commit}`;
+    nodesG.appendChild(t2);
   }
 }
 
@@ -140,7 +159,7 @@ function renderLog() {
   logEl.innerHTML = "";
   events.forEach((e, i) => {
     const d = document.createElement("div");
-    d.textContent = `S${e.s} [T${e.term} ${STATE_NAMES[e.state]}] ${e.ev}${e.target >= 0 ? " -> S" + e.target : ""} ${e.detail || ""}`;
+    d.textContent = `S${e.s} [T${e.term} ${STATE_NAMES[e.state]} log=${e.loglen ?? "-"} c=${e.commit ?? "-"}] ${e.ev}${e.target >= 0 ? " -> S" + e.target : ""} ${e.detail || ""}`;
     d.onclick = () => jumpTo(i);
     logEl.appendChild(d);
   });

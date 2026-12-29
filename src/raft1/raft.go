@@ -244,8 +244,6 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	upToDate := args.LastLogTerm > myLastTerm ||
 		(args.LastLogTerm == myLastTerm && args.LastLogIndex >= myLastIndex)
 
-	fmt.Fprintln(os.Stderr, "SENTINEL-RV", rf.me)
-	rf.logf("RequestVote", "DEBUGUPTODATE cand=S%d candLastIdx=%d candLastTerm=%d myLastIdx=%d myLastTerm=%d upToDate=%v", args.CandidateId, args.LastLogIndex, args.LastLogTerm, myLastIndex, myLastTerm, upToDate)
 	// So after one node requestVote from other nodes
 	// It's gonna be a new term therefore each follower will update the term first
 	// Then we check if they haven't voted before for that term then they're elibilbe to vote for this candidate
@@ -334,7 +332,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	}
 
 	rf.state = Follower
-	rf.trace("recv_ae", args.LeaderId, "ok")
+	rf.trace("recv_ae", args.LeaderId, fmt.Sprintf("prev=%d n=%d", args.PrevLogIndex, len(args.Entries)))
 	// updating here is very important as if we haven't updated that means a new election will start
 	// but we don't need to start new election because of follower doesn't have up to date logs with the leader
 	// instead we have to reply logs to the follower
@@ -346,6 +344,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	if args.PrevLogIndex >= len(rf.log) || rf.log[args.PrevLogIndex].Term != args.PrevLogTerm {
 		rf.logf("AppendEntries", "branch: REJECT log mismatch at prevLogIndex=%d (len=%d)",
 			args.PrevLogIndex, len(rf.log))
+		rf.trace("reject_ae", args.LeaderId, fmt.Sprintf("prev=%d len=%d", args.PrevLogIndex, len(rf.log)))
 		reply.Term = rf.currentTerm
 		reply.Success = false
 		return
@@ -377,6 +376,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 		} else {
 			rf.commitIndex = lastNewIndex
 		}
+		rf.trace("commit", args.LeaderId, fmt.Sprintf("idx=%d", rf.commitIndex))
 	}
 
 	rf.logf("AppendEntries", "branch: ACCEPT -> recognizing S%d as leader, becoming Follower, resetting heartbeat timer", args.LeaderId)
@@ -422,6 +422,7 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.matchIndex[rf.me] = index
 	rf.nextIndex[rf.me] = index + 1
 	rf.logf("Start", "command=%v (stub: returns index=-1 term=-1 isLeader=true)", command)
+	rf.trace("start_cmd", -1, fmt.Sprintf("cmd=%v idx=%d", command, index))
 	rf.sendHeartbeats()
 
 	return index, term, isLeader
@@ -465,6 +466,7 @@ func (rf *Raft) applier() {
 		var msgs []raftapi.ApplyMsg
 		for rf.lastApplied < rf.commitIndex {
 			rf.lastApplied++
+			rf.trace("apply", -1, fmt.Sprintf("idx=%d cmd=%v", rf.lastApplied, rf.log[rf.lastApplied].Command))
 			msgs = append(msgs, raftapi.ApplyMsg{
 				CommandValid: true,
 				Command:      rf.log[rf.lastApplied].Command,
@@ -499,7 +501,7 @@ func (rf *Raft) sendHeartbeats() {
 		copy(entries, rf.log[rf.nextIndex[i]:])
 		leaderCommit := rf.commitIndex
 
-		rf.trace("send_ae", i, "heartbeat")
+		rf.trace("send_ae", i, fmt.Sprintf("prev=%d n=%d", prevLogIndex, len(entries)))
 		go func(peer, prevIdx, prevTerm, lCommit int, ents []LogEntry) {
 			args := &AppendEntriesArgs{
 				Term:         term,
@@ -571,6 +573,7 @@ func (rf *Raft) advanceCommitIndex() {
 		}
 		if count >= majority {
 			rf.commitIndex = n
+			rf.trace("commit", -1, fmt.Sprintf("idx=%d", n))
 			rf.logf("advanceCommitIndex", "advanced commitIndex to %d (count=%d/%d)", n, count, majority)
 			break
 		}
