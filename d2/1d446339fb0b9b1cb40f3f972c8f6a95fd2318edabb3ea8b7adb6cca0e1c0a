@@ -1,0 +1,25 @@
+src/raft1/trace.go
+  s_0921f281ff02a0::t_ae4d27c6b6f747 22-23,54-55
+src/viewer.html
+  s_0921f281ff02a0::t_8e544146e03c78 44,83,86,103-113,147-153,162
+src/raft1/raft.go
+  s_0921f281ff02a0::t_ae4d27c6b6f747 335,347,379,425,469,504,576
+src/run_trace.sh
+  s_0921f281ff02a0::t_8e544146e03c78 4-6,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d21d446339fb0b9b1cb40f3f972c8f6a95fd2318edabb3ea8b7adb6cca0e1c0a",
+  "prompts": {},
+  "sessions": {
+    "s_0921f281ff02a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "594755a8-592c-46cc-a795-986d4dc504dc",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Khaled Sayed <khaledgomaa670@gmail.com>"
+    }
+  }
+}
