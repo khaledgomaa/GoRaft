@@ -31,6 +31,11 @@ const (
 	Leader
 )
 
+type LogEntry struct {
+	Command interface{}
+	Term    int
+}
+
 // String makes State readable in log output.
 func (s State) String() string {
 	switch s {
@@ -61,6 +66,23 @@ type Raft struct {
 	state           State
 	lastHeartbeat   time.Time
 	electionTimeout time.Duration
+
+	// Persistent state on all servers (3B/3C)
+	log []LogEntry
+
+	// Volatile state on all servers (3B)
+	commitIndex int // the highest log index known to be safely replicated on a majority of servers (so it will never be lost or overwritten).
+	lastApplied int // the highest log index that this server has actually sent over applyCh to the state machine/service (e.g., the key-value store).
+
+	// Volatile state on leaders (reinitialized after election) (3B)
+	nextIndex []int // (optimistic guess): "The next log index I will send to follower i
+	// (confirmed truth): "The highest log index I know for sure is replicated on follower i.
+	// Only increases when follower i replies Success: true.
+	// The leader uses matchIndex[] to figure out when a majority have an entry so it can advance commitIndex.
+	matchIndex []int
+
+	// Channel to send committed entries to the service/tester
+	applyCh chan raftapi.ApplyMsg
 }
 
 // logf prints a debug line tagged with the method name and a snapshot of
@@ -170,9 +192,10 @@ func (rf *Raft) Snapshot(index int, snapshot []byte) {
 // example RequestVote RPC arguments structure.
 // field names must start with capital letters!
 type RequestVoteArgs struct {
-	// Your data here (3A, 3B).
-	Term        int
-	CandidateId int
+	Term         int
+	CandidateId  int
+	LastLogIndex int
+	LastLogTerm  int
 }
 
 // example RequestVote RPC reply structure.
@@ -213,11 +236,21 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	reply.Term = rf.currentTerm
 	reply.VoteGranted = false
 
+	myLastIndex := len(rf.log) - 1
+	myLastTerm := rf.log[myLastIndex].Term
+	// Candidate's log is at least as up-to-date if:
+	// 1. Its last entry has a higher term, OR
+	// 2. Same last term, and its log is at least as long.
+	upToDate := args.LastLogTerm > myLastTerm ||
+		(args.LastLogTerm == myLastTerm && args.LastLogIndex >= myLastIndex)
+
+	fmt.Fprintln(os.Stderr, "SENTINEL-RV", rf.me)
+	rf.logf("RequestVote", "DEBUGUPTODATE cand=S%d candLastIdx=%d candLastTerm=%d myLastIdx=%d myLastTerm=%d upToDate=%v", args.CandidateId, args.LastLogIndex, args.LastLogTerm, myLastIndex, myLastTerm, upToDate)
 	// So after one node requestVote from other nodes
 	// It's gonna be a new term therefore each follower will update the term first
 	// Then we check if they haven't voted before for that term then they're elibilbe to vote for this candidate
 	// But why rf.votedFor == args.CandidateId exist ?
-	if rf.votedFor == -1 || rf.votedFor == args.CandidateId {
+	if (rf.votedFor == -1 || rf.votedFor == args.CandidateId) && upToDate {
 		rf.logf("RequestVote", "branch: vote available (votedFor=%d) -> GRANTING vote to S%d", rf.votedFor, args.CandidateId)
 		rf.votedFor = args.CandidateId
 		rf.lastHeartbeat = time.Now()
@@ -269,8 +302,12 @@ func (rf *Raft) sendRequestVote(server int, args *RequestVoteArgs, reply *Reques
 }
 
 type AppendEntriesArgs struct {
-	Term     int
-	LeaderId int
+	Term         int
+	LeaderId     int
+	PrevLogIndex int
+	PrevLogTerm  int
+	Entries      []LogEntry
+	LeaderCommit int
 }
 
 type AppendEntriesReply struct {
@@ -296,11 +333,53 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 		rf.votedFor = -1
 	}
 
-	rf.logf("AppendEntries", "branch: ACCEPT -> recognizing S%d as leader, becoming Follower, resetting heartbeat timer", args.LeaderId)
 	rf.state = Follower
 	rf.trace("recv_ae", args.LeaderId, "ok")
+	// updating here is very important as if we haven't updated that means a new election will start
+	// but we don't need to start new election because of follower doesn't have up to date logs with the leader
+	// instead we have to reply logs to the follower
+	// for sure this is because we already have this condition passed args.Term > rf.currentTerm
 	rf.lastHeartbeat = time.Now()
 	reply.Term = rf.currentTerm
+
+	// 1. Consistency check: do we have PrevLogIndex, and does its term match?
+	if args.PrevLogIndex >= len(rf.log) || rf.log[args.PrevLogIndex].Term != args.PrevLogTerm {
+		rf.logf("AppendEntries", "branch: REJECT log mismatch at prevLogIndex=%d (len=%d)",
+			args.PrevLogIndex, len(rf.log))
+		reply.Term = rf.currentTerm
+		reply.Success = false
+		return
+	}
+
+	// 2. Append any new entries (truncating only if an existing entry conflicts).
+	for i, entry := range args.Entries {
+		idx := args.PrevLogIndex + 1 + i
+		if idx < len(rf.log) {
+			if rf.log[idx].Term != entry.Term {
+				// Conflict! Delete this entry and everything after it, then append.
+				rf.log = rf.log[:idx]
+				rf.log = append(rf.log, args.Entries[i:]...)
+				break
+			}
+		} else {
+			rf.log = append(rf.log, args.Entries[i:]...)
+			break
+		}
+	}
+
+	// 3. Advance follower's commitIndex if leader is ahead.
+	if args.LeaderCommit > rf.commitIndex {
+		// Only entries up to the last one this RPC verified (PrevLogIndex + len(Entries))
+		// may be committed; anything beyond it is unverified stale tail.
+		lastNewIndex := args.PrevLogIndex + len(args.Entries)
+		if args.LeaderCommit < lastNewIndex {
+			rf.commitIndex = args.LeaderCommit
+		} else {
+			rf.commitIndex = lastNewIndex
+		}
+	}
+
+	rf.logf("AppendEntries", "branch: ACCEPT -> recognizing S%d as leader, becoming Follower, resetting heartbeat timer", args.LeaderId)
 	reply.Success = true
 }
 
@@ -333,8 +412,17 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 
 	// Your code here (3B).
 	rf.mu.Lock()
+	defer rf.mu.Unlock()
+	if rf.state != Leader {
+		return -1, rf.currentTerm, false
+	}
+	rf.log = append(rf.log, LogEntry{Command: command, Term: rf.currentTerm})
+	index = len(rf.log) - 1
+	term = rf.currentTerm
+	rf.matchIndex[rf.me] = index
+	rf.nextIndex[rf.me] = index + 1
 	rf.logf("Start", "command=%v (stub: returns index=-1 term=-1 isLeader=true)", command)
-	rf.mu.Unlock()
+	rf.sendHeartbeats()
 
 	return index, term, isLeader
 }
@@ -371,6 +459,28 @@ func (rf *Raft) ticker() {
 	}
 }
 
+func (rf *Raft) applier() {
+	for {
+		rf.mu.Lock()
+		var msgs []raftapi.ApplyMsg
+		for rf.lastApplied < rf.commitIndex {
+			rf.lastApplied++
+			msgs = append(msgs, raftapi.ApplyMsg{
+				CommandValid: true,
+				Command:      rf.log[rf.lastApplied].Command,
+				CommandIndex: rf.lastApplied,
+			})
+		}
+		rf.mu.Unlock()
+
+		for _, msg := range msgs {
+			rf.applyCh <- msg
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // sendHeartbeats assumes rf.mu is already HELD by the caller.
 func (rf *Raft) sendHeartbeats() {
 	term := rf.currentTerm
@@ -382,11 +492,22 @@ func (rf *Raft) sendHeartbeats() {
 			continue
 		}
 
+		prevLogIndex := rf.nextIndex[i] - 1
+		prevLogTerm := rf.log[prevLogIndex].Term
+		// Copy entries so the goroutine never races with later appends to rf.log
+		entries := make([]LogEntry, len(rf.log[rf.nextIndex[i]:]))
+		copy(entries, rf.log[rf.nextIndex[i]:])
+		leaderCommit := rf.commitIndex
+
 		rf.trace("send_ae", i, "heartbeat")
-		go func(peer int) {
+		go func(peer, prevIdx, prevTerm, lCommit int, ents []LogEntry) {
 			args := &AppendEntriesArgs{
-				Term:     term,
-				LeaderId: leaderId,
+				Term:         term,
+				LeaderId:     leaderId,
+				PrevLogIndex: prevIdx,
+				PrevLogTerm:  prevTerm,
+				Entries:      ents,
+				LeaderCommit: lCommit,
 			}
 			reply := &AppendEntriesReply{}
 
@@ -407,8 +528,52 @@ func (rf *Raft) sendHeartbeats() {
 				rf.currentTerm = reply.Term
 				rf.state = Follower
 				rf.votedFor = -1
+				return
 			}
-		}(i)
+			if rf.state != Leader || rf.currentTerm != term {
+				return
+			}
+			if reply.Success {
+				newMatch := prevIdx + len(ents)
+				if newMatch > rf.matchIndex[peer] {
+					rf.matchIndex[peer] = newMatch
+					rf.nextIndex[peer] = newMatch + 1
+					rf.advanceCommitIndex()
+				}
+				// (In Step 3 we'll call rf.advanceCommitIndex() right here!)
+			} else {
+				// Log mismatch: back up nextIndex and retry on next heartbeat
+				// If you kept nextIndex[peer] the same and resent the exact same message, the follower would check the exact same PrevLogIndex and PrevLogTerm and reject it forever—an infinite loop. Decrementing nextIndex[peer] moves the leader's pointer one step earlier into history until it finds the last index where both logs agree, and then it sends all the missing/replacement entries forward from there.
+				if rf.nextIndex[peer] > 1 {
+					rf.nextIndex[peer]--
+				}
+			}
+		}(i, prevLogIndex, prevLogTerm, leaderCommit, entries)
+	}
+}
+
+// advanceCommitIndex assumes rf.mu is already HELD by the caller.
+// In distributed systems that use the Raft consensus algorithm (like databases or key-value stores), advanceCommitIndex is the mechanism the leader uses to safely figure out when a log entry has been copied to enough machines so that it can be permanently saved (committed) and applied to the database
+// Count acknowledgments: Track which followers have successfully received the latest log entries.
+// Verify majority: Check if an entry has reached a majority quorum.
+// Move the pointer forward: Safely increase the commitIndex so the leader knows it can officially commit the data and tell followers to apply it to their state machines.
+func (rf *Raft) advanceCommitIndex() {
+	majority := len(rf.peers)/2 + 1
+	for n := len(rf.log) - 1; n > rf.commitIndex; n-- {
+		if rf.log[n].Term != rf.currentTerm {
+			continue
+		}
+		count := 1 // count self (the leader)
+		for i := range rf.peers {
+			if i != rf.me && rf.matchIndex[i] >= n {
+				count++
+			}
+		}
+		if count >= majority {
+			rf.commitIndex = n
+			rf.logf("advanceCommitIndex", "advanced commitIndex to %d (count=%d/%d)", n, count, majority)
+			break
+		}
 	}
 }
 
@@ -426,6 +591,8 @@ func (rf *Raft) startElection() {
 	candidateId := rf.me
 	votes := 1 // Vote for self
 	majority := len(rf.peers)/2 + 1
+	lastLogIndex := len(rf.log) - 1
+	lastLogTerm := rf.log[lastLogIndex].Term
 	rf.logf("startElection", "became Candidate for term=%d, voted for self, votes=1 majority=%d newElectionTimeout=%v",
 		term, majority, rf.electionTimeout)
 
@@ -437,8 +604,10 @@ func (rf *Raft) startElection() {
 		rf.trace("send_rv", i, "")
 		go func(peer int) {
 			args := &RequestVoteArgs{
-				Term:        term,
-				CandidateId: candidateId,
+				Term:         term,
+				CandidateId:  candidateId,
+				LastLogIndex: lastLogIndex,
+				LastLogTerm:  lastLogTerm,
 			}
 			reply := &RequestVoteReply{}
 
@@ -475,6 +644,17 @@ func (rf *Raft) startElection() {
 					rf.logf("startElection", "branch: MAJORITY reached (%d votes) -> becoming Leader", votes)
 					rf.state = Leader
 					rf.trace("become_leader", -1, "majority")
+					// When S0 transitions to Leader, it initializes:
+					//nextIndex  = [3, 3, 3] (optimistically assume S1 and S2 are both ready for index 3)
+					//matchIndex = [0, 0, 0] (nothing confirmed replicated by this leader yet)
+					//Now S0 sends AppendEntries with prevLogIndex = nextIndex[i] - 1 = 2:
+					//S1 has index 2 with Term 1 → matches! S1 replies Success: true. S0 updates matchIndex[1] = 2.
+					//S2 does not have index 2 → rejects! S2 replies Success: false. S0 decrements nextIndex[2] (3 -> 2 -> 1), eventually finding index 0 where they match, and sends entries 1 and 2 to bring S2 up to date.
+					lastLogIndex := len(rf.log) - 1
+					for i := range rf.peers {
+						rf.nextIndex[i] = lastLogIndex + 1
+						rf.matchIndex[i] = 0
+					}
 					// Send an immediate heartbeat to assert authority
 					rf.sendHeartbeats()
 				}
@@ -504,6 +684,13 @@ func Make(peers []*labrpc.ClientEnd, me int,
 	rf.state = Follower
 	rf.electionTimeout = randomElectionTimeout()
 
+	rf.applyCh = applyCh
+	rf.log = []LogEntry{{Term: 0}}
+	rf.commitIndex = 0
+	rf.lastApplied = 0
+	rf.nextIndex = make([]int, len(peers))
+	rf.matchIndex = make([]int, len(peers))
+
 	// Your initialization code here (3A, 3B, 3C).
 
 	rf.logf("Make", "created peer: me=S%d of %d peers, initial electionTimeout=%v", me, len(peers), rf.electionTimeout)
@@ -513,6 +700,7 @@ func Make(peers []*labrpc.ClientEnd, me int,
 
 	// start ticker goroutine to start elections
 	go rf.ticker()
+	go rf.applier()
 
 	return rf
 }
