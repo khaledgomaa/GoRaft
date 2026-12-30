@@ -1,0 +1,16 @@
+readme.md
+  h_4d3564dffb611d 486-488,786
+src/raft1/raft.go
+  h_4d3564dffb611d 359-361,429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8e94d181f7064f9e9d2b2c4d2c4441045567b1e26c5a050a22fadcd64656ca9d",
+  "prompts": {},
+  "humans": {
+    "h_4d3564dffb611d": {
+      "author": "Khaled Sayed <khaledgomaa670@gmail.com>"
+    }
+  }
+}
