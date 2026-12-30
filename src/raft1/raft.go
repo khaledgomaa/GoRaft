@@ -356,6 +356,9 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 		if idx < len(rf.log) {
 			if rf.log[idx].Term != entry.Term {
 				// Conflict! Delete this entry and everything after it, then append.
+				// In Raft, a follower only ever has conflicting entries if they came from an old, deposed leader that never managed to commit them. Because they were never committed to a majority, it is completely safe (and required) to overwrite them with the new leader's log.
+				// So previous leader which is now a follower might have uncommited log entries
+				// Which is safe to ignore because it's not commited to the majority due to a network parition
 				rf.log = rf.log[:idx]
 				rf.log = append(rf.log, args.Entries[i:]...)
 				break
@@ -423,6 +426,7 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.nextIndex[rf.me] = index + 1
 	rf.logf("Start", "command=%v (stub: returns index=-1 term=-1 isLeader=true)", command)
 	rf.trace("start_cmd", -1, fmt.Sprintf("cmd=%v idx=%d", command, index))
+	// Immediately to begin replicating without waiting for the 100ms tick.
 	rf.sendHeartbeats()
 
 	return index, term, isLeader

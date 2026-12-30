@@ -483,7 +483,9 @@ Because `raft1d` runs each server as an OS process, we added a structured event 
 ### Usage
 ```bash
 cd src
-./run_trace.sh TestInitialElection3A
+go build -o main/raft1d main/raft1d.go
+go test -race -run 3A ./raft1
+./run_trace.sh TestInitialElection3A to run the live demo
 ```
 
 ### Verification Status
@@ -781,6 +783,7 @@ func (rf *Raft) applier() {
 cd src
 go build -o main/raft1d main/raft1d.go
 go test -race -run 3B ./raft1
+./run_trace.sh TestBasicAgree3B --> to run the live demo
 ```
 
 ![Raft 3B Log Replication Demo](./raft_3b.gif)
